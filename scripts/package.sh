@@ -253,6 +253,21 @@ RELEASE_ARGS=(release -D "$DEVICE" --os "$OS_ARG" --gpu-backend "$GPU_BACKEND")
 [ "$INIT_DATA" = 1 ] && RELEASE_ARGS+=(--init-data)
 [ ${#EXTRA_ARGS[@]} -gt 0 ] && RELEASE_ARGS+=("${EXTRA_ARGS[@]}")
 
+# Android + macOS dual boot (macos-dual-build branch): pin NativeMetal and use a
+# ShengUfs build patched to prefer a dedicated "unixnu" GPT partition over
+# "userdata", so Android keeps its own userdata partition.
+if [ -d "$DEVICE/../NativeMetal/.git" ]; then
+  git -C "$DEVICE/../NativeMetal" fetch -q origin 13fdbead63070f54d7f0a95dfbbac80874fc1c81 || true
+  git -C "$DEVICE/../NativeMetal" checkout -q 13fdbead63070f54d7f0a95dfbbac80874fc1c81 || true
+fi
+SHENGUFS_DUAL="$DEVICE/../ShengUfs-dual"
+if [ ! -d "$SHENGUFS_DUAL/.git" ]; then
+  git clone -q https://github.com/UniXNU/ShengUfs.git "$SHENGUFS_DUAL"
+  git -C "$SHENGUFS_DUAL" checkout -q 31f953f472bc6c06a0483585583283a7fb3ff2ce
+  git -C "$SHENGUFS_DUAL" apply "$DEVICE/patches-shengufs-dual.patch"
+fi
+RELEASE_ARGS+=(--local-module "driver:ShengUfs=$SHENGUFS_DUAL")
+
 if [ "$DRY_RUN" = 1 ]; then
   echo "device:        $DEVICE"
   echo "unixnu:        $ROOT"
