@@ -1,0 +1,69 @@
+diff --git a/RootLayout.h b/RootLayout.h
+index 82851d6..205252b 100644
+--- a/RootLayout.h
++++ b/RootLayout.h
+@@ -56,8 +56,9 @@ static bool rootEntryUsed (const uint8_t *entry)
+   return used != 0;
+ }
+ 
+-// Find the partition named "userdata" in LUN 0's primary GPT (4096-byte sectors), then read the
+-// manifest at its first block. Read-only. Returns false only if the GPT itself is unusable.
++// Find the root partition in LUN 0's primary GPT (4096-byte sectors): "unixnu" when a dual-boot
++// layout provides one, else "userdata". Then read the manifest at its first block. Read-only.
++// Returns false only if the GPT itself is unusable.
+ static bool findRootLayout (RootLayout *layout, const char **why)
+ {
+   gRootDiagnostic.stage = "GPT header";
+@@ -106,7 +107,9 @@ static bool findRootLayout (RootLayout *layout, const char **why)
+     return false;
+   }
+   static const char wanted[] = "userdata";
+-  bool found = false;
++  static const char dual[] = "unixnu";
++  bool found = false, foundDual = false;
++  uint64_t dualFirst = 0, dualLast = 0;
+   for (uint32_t index = 0; index < count; index++) {
+     const uint8_t *entry = gScratch + index * 128;
+     if (!rootEntryUsed (entry)) continue;
+@@ -122,13 +125,19 @@ static bool findRootLayout (RootLayout *layout, const char **why)
+         return false;
+       }
+     }
+-    bool match = true;
++    bool match = true, matchDual = true;
+     for (unsigned c = 0; c < sizeof (wanted); c++) {
+       if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {
+         match = false;
+         break;
+       }
+     }
++    for (unsigned c = 0; c < sizeof (dual); c++) {
++      if (entry[56 + 2 * c] != static_cast<uint8_t> (dual[c]) || entry[57 + 2 * c] != 0) {
++        matchDual = false;
++        break;
++      }
++    }
+     if (match) {
+       if (found) {
+         *why = "duplicate userdata partition";
+@@ -138,6 +147,20 @@ static bool findRootLayout (RootLayout *layout, const char **why)
+       layout->userdataLast = le64 (entry + 40);
+       found = true;
+     }
++    if (matchDual) {
++      if (foundDual) {
++        *why = "duplicate unixnu partition";
++        return false;
++      }
++      dualFirst = le64 (entry + 32);
++      dualLast = le64 (entry + 40);
++      foundDual = true;
++    }
++  }
++  if (foundDual) {
++    layout->userdataFirst = dualFirst;
++    layout->userdataLast = dualLast;
++    found = true;
+   }
+   if (!found || layout->userdataLast < layout->userdataFirst) {
+     *why = "no userdata partition";
